@@ -4,17 +4,22 @@ import android.content.Context
 import android.util.Base64
 import android.util.Xml
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -66,7 +71,11 @@ object EpgNet {
 
 object Xmltv {
     var status by mutableStateOf("Noch nicht geladen")
+        private set
     var channelCount by mutableStateOf(0)
+        private set
+    var revision by mutableIntStateOf(0)
+        private set
     private class Schedule(
         val programmes: Map<String, List<EpgEntry>> = emptyMap(),
         val redirects: Map<String, String> = emptyMap(),
@@ -81,45 +90,102 @@ object Xmltv {
             if (item.tvgId != null) channel(item.tvgId) else matchedItems[item.id]?.let(programmes::get)
     }
 
-    @Volatile private var schedule = Schedule()
+    private class Published(val key: String = "", val schedule: Schedule = Schedule(), val startup: Boolean = false)
+    @Volatile private var published = Published()
     private val client = Net.withTimeouts(20, 180)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cacheWrite = Mutex()
     private var job: Job? = null
+    private var request = 0L
 
     private fun prefs(c: Context) = c.getSharedPreferences("ipvio_epg", Context.MODE_PRIVATE)
     fun customUrl(c: Context): String = prefs(c).getString("custom", "") ?: ""
     fun setCustom(c: Context, u: String) { prefs(c).edit().putString("custom", u.trim()).apply() }
 
-    fun has(id: String?): Boolean = id != null && schedule.channel(id) != null
-    fun forChannel(id: String?): List<EpgEntry> = id?.let(schedule::channel).orEmpty()
+    fun has(id: String?): Boolean = id != null && fullSchedule().channel(id) != null
+    fun forChannel(id: String?): List<EpgEntry> = id?.let(fullSchedule()::channel).orEmpty()
 
     /** Program of a channel: by its tvg-id, or (T-067) by the guide channel its name was matched with. */
-    fun forItem(i: Item): List<EpgEntry> = schedule.item(i).orEmpty()
-    fun hasItem(i: Item): Boolean = schedule.item(i) != null
+    fun forItem(i: Item): List<EpgEntry> = fullSchedule().item(i).orEmpty()
+    fun hasItem(i: Item): Boolean = fullSchedule().item(i) != null
+
+    private val emptySchedule = Schedule()
+    private fun fullSchedule(): Schedule = published.let { if (it.startup) emptySchedule else it.schedule }
+
+    /** Only for screens showing ongoing and upcoming programmes. No schedule or archive uses this as a full result. */
+    fun startupFor(item: Item, variants: List<Item> = emptyList()): List<EpgEntry>? {
+        val snapshot = published.takeIf { it.startup }?.schedule ?: return null
+        val now = System.currentTimeMillis() / 1000
+        fun upcoming(channel: Item): List<EpgEntry>? {
+            val rows = snapshot.item(channel) ?: return null
+            return when {
+                rows.all { it.end > now } -> rows
+                else -> rows.filter { it.end > now }.takeIf { it.isNotEmpty() }
+            }
+        }
+        return upcoming(item) ?: variants.firstNotNullOfOrNull { if (it.id != item.id) upcoming(it) else null }
+    }
+
+    @Synchronized
+    private fun update(id: Long, message: String, next: Published? = null) {
+        if (id != request) return
+        if (next != null) {
+            published = next
+            // The next guide frame must use the new XMLTV data instead of a pre-refresh provider response.
+            Epg.trim()
+            EpgFull.trim()
+        }
+        Snapshot.withMutableSnapshot {
+            if (next != null) {
+                channelCount = next.schedule.programmes.size
+                revision++
+            }
+            status = message
+        }
+    }
 
     /**
      * Loads the XMLTV program for the visible channels (hidden languages do not even arrive).
      * Schedule previews store a short description in memory. Longer descriptions use a bounded disk cache.
      */
     /** [delayMs]: at app start the guide waits a little so the home screen and the playlist get the CPU first. */
+    @Synchronized
     fun start(c: Context, urls: List<String>, items: List<Item>, delayMs: Long = 0L) {
         val all = (urls + listOf(customUrl(c))).filter { it.startsWith("http") }.distinct()
-        if (all.isEmpty()) { status = "Keine EPG-Adresse gefunden"; return }
-        val liveItems = items.filter { it.kind == Kind.LIVE }
-        val wanted = liveItems.mapNotNull { it.tvgId?.lowercase() }.toHashSet()
-        // T-067: channels without tvg-id are matched by name, so a list without IDs can still get the program
-        if (liveItems.isEmpty()) { status = "Playlist enthält keine Sender-IDs (tvg-id)"; return }
-        val chans = liveItems.map { EpgMatchLogic.Channel(it.id, it.title, it.tvgId, it.lang) }
+        val profile = Profiles.active
+        val cacheDir = c.cacheDir
+        val id = ++request
         job?.cancel()
         job = scope.launch {
-            if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
-            status = "Wird geladen …"
+            if (all.isEmpty()) {
+                update(id, "Keine EPG-Adresse gefunden", Published())
+                return@launch
+            }
+            val liveItems = items.filter { it.kind == Kind.LIVE }
+            if (liveItems.isEmpty()) {
+                update(id, "Playlist enthält keine Sender-IDs (tvg-id)", Published())
+                return@launch
+            }
+            val chans = liveItems.map { EpgMatchLogic.Channel(it.id, it.title, it.tvgId, it.lang) }
+            val key = XmltvStartupCache.key(profile, all, chans)
+            val cache = XmltvStartupCache(cacheDir)
+            if (published.key != key) {
+                val saved = cache.read(key, System.currentTimeMillis() / 1000)
+                val initial = if (saved != null) Schedule(saved.programmes, saved.redirects, saved.matchedItems) else emptySchedule
+                val message = if (saved == null) "Wird geladen …" else "Gespeichertes TV-Programm wird angezeigt. Aktualisierung läuft …"
+                update(id, message, Published(key, initial, startup = saved != null))
+            } else {
+                val message = if (published.startup) "Gespeichertes TV-Programm wird angezeigt. Aktualisierung läuft …" else "Wird geladen …"
+                update(id, message)
+            }
+            if (delayMs > 0) delay(delayMs)
+            val wanted = liveItems.mapNotNull { it.tvgId?.lowercase() }.toHashSet()
             val map = HashMap<String, MutableList<EpgEntry>>()
             var err: String? = null
-            truncated = false
+            var truncated = false
             // Channels with archive (catchup): also keep past shows (at most 7 days, memory)
             val past = HashMap<String, Int>()
-            for (it in items) {
+            for (it in liveItems) {
                 val id = it.tvgId ?: continue
                 val d = Catchup.of(it)?.days ?: continue
                 val k = id.lowercase()
@@ -127,11 +193,11 @@ object Xmltv {
             }
             val red = HashMap<String, String>()
             val bi = HashMap<String, String>()
-            EpgDescriptions.create(c.cacheDir).use { descriptions ->
+            EpgDescriptions.create(cacheDir).use { descriptions ->
                 for (u in all) {
                     currentCoroutineContext().ensureActive()
                     try {
-                        parse(u, wanted, map, past, chans, red, bi, descriptions)
+                        if (parse(u, wanted, map, past, chans, red, bi, descriptions)) truncated = true
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -142,16 +208,22 @@ object Xmltv {
                 descriptions?.publish()
             }
             val programmes = map.mapValues { (_, entries) -> entries.sortedBy(EpgEntry::start) }
-            currentCoroutineContext().ensureActive()
-            schedule = Schedule(programmes, red, bi)
-            // The next guide frame must use the published XMLTV data instead of a pre-refresh provider response.
-            Epg.trim()
-            EpgFull.trim()
+            val context = currentCoroutineContext()
+            context.ensureActive()
+            if (programmes.isEmpty()) {
+                val message = if (published.startup) "Aktualisierung fehlgeschlagen. Gespeichertes TV-Programm wird angezeigt."
+                    else "Keine Programmdaten erhalten (${err ?: "leer"})"
+                update(id, message)
+                return@launch
+            }
+            val schedule = Schedule(programmes, red, bi)
+            val message = if (truncated) "Geladen: ${programmes.size} Sender mit Programm (gekürzt, Speicher knapp)"
+                else "Geladen: ${programmes.size} Sender mit Programm"
+            update(id, message, Published(key, schedule))
             if (red.isNotEmpty() || bi.isNotEmpty()) Diag.note("Guide: ${red.size} channels matched by a similar ID or name, ${bi.size} channels without tvg-id matched by name")
-            channelCount = programmes.size
-            status = if (programmes.isEmpty()) "Keine Programmdaten erhalten (${err ?: "leer"})"
-            else if (truncated) "Geladen: ${programmes.size} Sender mit Programm (gekürzt, Speicher knapp)"
-            else "Geladen: ${programmes.size} Sender mit Programm"
+            if (err == null) cacheWrite.withLock {
+                cache.write(key, programmes, red, bi, System.currentTimeMillis() / 1000) { context.ensureActive() }
+            }
         }
     }
 
@@ -162,7 +234,6 @@ object Xmltv {
         for (l in out.values) if (l.size > cap) l.subList(cap, l.size).clear()
     }
     private const val MAX_DESC = 400
-    @Volatile private var truncated = false
 
     private fun shortDesc(d: String): String =
         if (d.length <= MAX_DESC) d else d.substring(0, d.lastIndexOf(' ', MAX_DESC).takeIf { it > MAX_DESC / 2 } ?: MAX_DESC) + " …"
@@ -171,7 +242,7 @@ object Xmltv {
         url: String, wantedIds: Set<String>, out: HashMap<String, MutableList<EpgEntry>>, past: Map<String, Int> = emptyMap(),
         chans: List<EpgMatchLogic.Channel> = emptyList(), red: HashMap<String, String> = HashMap(), bi: HashMap<String, String> = HashMap(),
         descriptions: EpgDescriptions?
-    ) {
+    ): Boolean {
         // T-067: the <channel> elements come before the programmes (XMLTV order); collected first, matched at the first programme
         val guide = HashMap<String, List<String>>()
         var wanted: Set<String> = wantedIds
@@ -245,14 +316,15 @@ object Xmltv {
                     if (++seen % 5000 == 0) {
                         currentCoroutineContext().ensureActive()
                         if (Mem.heapTight(0.70)) {
-                            if (cap > 12) { cap = maxOf(12, cap / 2); truncated = true; trim(out, cap) }
-                            else { truncated = true; return }
+                            if (cap > 12) { cap = maxOf(12, cap / 2); trim(out, cap) }
+                            else return true
                         }
                     }
                 }
                 ev = p.next()
             }
         }
+        return cap < MAX_PER_CHANNEL
     }
 }
 
@@ -311,6 +383,7 @@ object Epg {
     /** Running and upcoming shows, with a fallback to another stream in the same channel bundle. */
     suspend fun now(item: Item, variants: List<Item>): List<EpgEntry> {
         if (variants.isEmpty()) return now(item)
+        Xmltv.startupFor(item, variants)?.let { return it }
         val now = System.currentTimeMillis() / 1000
         return withContext(Dispatchers.Default) {
             channelSchedule(item, variants, now, Xmltv::forItem) { now(it) }.filter { it.end > now }.take(8)
@@ -322,6 +395,7 @@ object Epg {
         val nowMs = System.currentTimeMillis()
         val nowSec = nowMs / 1000
         cache[item.id]?.let { if (nowMs - it.first < 120_000) return it.second }
+        Xmltv.startupFor(item)?.let { return it }
         // Everything below (XMLTV filter, JSON parsing, Base64) runs off the main thread, whoever calls this
         return withContext(Dispatchers.Default) { nowFresh(item, nowMs, nowSec) }
     }

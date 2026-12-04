@@ -357,3 +357,11 @@ Format used by `behaviour-check.sh`: one line `- Marker: \`text\` in \`path\`` p
 - Test steps: play an episode with valid timings and rewind to the intro after the first skip. Switch to another episode or a cut ending before the returned credits, and check that the old skip does not run.
 - Status: JVM tests cover a mismatched cut, current position checks and the one-skip guard. Playback of the affected episode on the reported source is pending.
 - Offset check: in the player's settings for Humans, use Later by one minute and Earlier by one second. An intro reported at 2:48–3:33 now spans 3:47–4:32. Play another episode from the same source and check that it retains the correction.
+
+### B-044 Saved XMLTV programme preview (T-101)
+
+- Expected: after a successful import, a restart shows the saved current and next two XMLTV programmes for the matching guide and channel selection. The background refresh replaces that preview with the full guide. A failed refresh leaves the unexpired preview available.
+- Marker: `cache.read(key, System.currentTimeMillis() / 1000)` in `app/src/main/java/com/ipvio/stream/Epg.kt`
+- Marker: `Xmltv.startupFor(ch, variants)` in `app/src/main/java/com/ipvio/stream/PlayerGuide.kt`
+- Test steps: load an XMLTV guide containing at least four upcoming programmes including one long description. Force-stop NexoTV and relaunch it with a slow guide response. Verify that the saved titles appear first and the full listings and description appear after the refresh. Repeat with an unavailable and then a different guide URL.
+- Status: verified on an Android TV emulator with two channels, including one matched by name. The preview showed three titles per channel, the full refresh restored the fourth title and the long description, and HTTP 503 preserved the preview. A different guide URL did not display the previous source. Physical Fire TV testing is pending.

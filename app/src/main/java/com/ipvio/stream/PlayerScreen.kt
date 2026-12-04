@@ -1084,7 +1084,7 @@ fun PlayerScreen(req: PlayReq, zapList: List<Item>, liveAll: List<Item>, seriesI
         delay(5000)
         epBanner = false
     }
-    LaunchedEffect(cur.url, liveVariants, Xmltv.status) {
+    LaunchedEffect(cur.url, liveVariants, Xmltv.revision) {
         val it = curItem
         if (cur.live && it != null) {
             while (true) { epg = Epg.now(it, liveVariants); delay(60_000) }

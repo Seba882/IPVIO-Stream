@@ -225,14 +225,15 @@ fun ChannelOverlay(
         variants[chanList.getOrNull(startIdx)?.id].orEmpty()
     } else emptyList()
     // Program of the highlighted channel: only after a short pause and not while Up/Down is held (before, every step started a request)
+    fun cachedFocus(item: Item) = EpgFull.peek(item) ?: Xmltv.startupFor(item, guideVariants)
     val fe by key(fc?.id) {
-        produceState(fc?.let(EpgFull::peek), Xmltv.status, guideVariants) {
+        produceState(fc?.let(::cachedFocus), Xmltv.revision, guideVariants) {
             if (fc == null) return@produceState
-            value = EpgFull.peek(fc)
-            if (Epg.current(value.orEmpty()) != null) return@produceState
+            value = cachedFocus(fc)
+            if (Xmltv.startupFor(fc, guideVariants) != null || Epg.current(value.orEmpty()) != null) return@produceState
             kotlinx.coroutines.delay(250)
             while (LiveHold.active()) kotlinx.coroutines.delay(100)
-            value = EpgFull.get(fc, guideVariants)
+            value = Xmltv.startupFor(fc, guideVariants) ?: EpgFull.get(fc, guideVariants)
         }
     }
     val nowE = Epg.current(fe.orEmpty())
@@ -467,9 +468,9 @@ private fun ChannelRow(
     var f by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(DS.RadiusS)
     // Cached program at once; otherwise wait briefly and not while Up/Down is held (rows that fly past load nothing)
-    val epg by produceState(Epg.peek(item) ?: emptyList(), item.id, variants, Xmltv.status) {
-        val cached = Epg.peek(item)
-        value = cached ?: emptyList()
+    fun cached() = Epg.peek(item) ?: Xmltv.startupFor(item, variants).orEmpty()
+    val epg by produceState(cached(), item.id, variants, Xmltv.revision) {
+        value = cached()
         if (Epg.current(value) != null) return@produceState
         kotlinx.coroutines.delay(150)
         while (LiveHold.active()) kotlinx.coroutines.delay(120)

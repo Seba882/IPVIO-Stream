@@ -149,6 +149,8 @@ Keine Programmdaten erhalten ({0})¦No guide data received ({0})¦Program verisi
 Geladen: {#0} Sender mit Programm¦Loaded: {#0} channels with guide data¦Yüklendi: programı olan {#0} kanal¦Učitano: {#0} kanala s programom¦Učitano: {#0} kanala s programom¦Učitano: {#0} kanala s programom¦Cargado: {#0} canales con programación¦Chargé : {#0} chaînes avec programme¦Caricati: {#0} canali con programma
 Noch nicht geladen¦Not loaded yet¦Henüz yüklenmedi¦Još nije učitano¦Još nije učitano¦Još nije učitano¦Aún sin cargar¦Pas encore chargé¦Non ancora caricato
 Wird geladen …¦Loading …¦Yükleniyor …¦Učitavanje …¦Učitavanje …¦Učitavanje …¦Cargando …¦Chargement …¦Caricamento …
+Gespeichertes TV-Programm wird angezeigt. Aktualisierung läuft …¦Showing saved TV listings. Refreshing …
+Aktualisierung fehlgeschlagen. Gespeichertes TV-Programm wird angezeigt.¦Refresh failed. Showing saved TV listings.
 Intro überspringen¦Skip intro¦Girişi atla¦Preskoči uvod¦Preskoči uvod¦Preskoči uvod¦Saltar intro¦Passer l'intro¦Salta intro
 Rückblick überspringen¦Skip recap¦Önceki bölümleri atla¦Preskoči sažetak¦Preskoči sažetak¦Preskoči rezime¦Saltar resumen¦Passer le résumé¦Salta riepilogo
 Abspann überspringen¦Skip credits¦Jeneriği atla¦Preskoči odjavnu špicu¦Preskoči odjavnu špicu¦Preskoči odjavnu špicu¦Saltar créditos¦Passer le générique¦Salta titoli di coda

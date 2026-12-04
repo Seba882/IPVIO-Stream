@@ -712,10 +712,9 @@ private fun ChannelLine(item: Item, modifier: Modifier, inList: ChList?, onNewLi
     // Wait briefly before loading the guide data: rows that only fly past while scrolling are cancelled and cost nothing
     // While Up/Down is held no guide data is loaded: the row would grow by two lines and the list would re-measure while it scrolls
     // Start with the cached guide data: a row that comes into view is composed once with its program, not first empty
-    val epg by produceState(Epg.peek(item) ?: emptyList(), item.id, variants, Xmltv.status) {
-        // The same row slot can show another channel (list changed): never keep the previous channel's program
-        val cached = Epg.peek(item)
-        value = cached ?: emptyList()
+    fun cached() = Epg.peek(item) ?: Xmltv.startupFor(item, variants).orEmpty()
+    val epg by produceState(cached(), item.id, variants, Xmltv.revision) {
+        value = cached()
         if (Epg.current(value) != null) return@produceState
         kotlinx.coroutines.delay(150)
         while (LiveHold.active()) kotlinx.coroutines.delay(120)

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -66,7 +67,11 @@ fun BoxScope.ArchivePanel(
     }
     var selCh by remember { mutableStateOf(current?.takeIf { Catchup.has(it) } ?: list.firstOrNull()) }
     val ch = selCh
-    val progs by produceState<List<EpgEntry>?>(null, ch?.id) { value = null; value = if (ch != null) EpgFull.archive(ch) else emptyList() }
+    val progs by key(ch?.id) {
+        produceState<List<EpgEntry>?>(null, Xmltv.revision) {
+            value = if (ch != null) EpgFull.archive(ch) else emptyList()
+        }
+    }
     val nowSec = System.currentTimeMillis() / 1000
     val today = dayLabel(nowSec)
     val yesterday = dayLabel(nowSec - 86400)

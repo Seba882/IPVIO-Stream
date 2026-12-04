@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The TV guide shows saved XMLTV titles and times for the current and next two programmes while the full guide refreshes after startup.
 - Loading several playlists reuses the movie source index and releases old catalogue selections. Android diagnostics can report a system exit due to low memory, an unresponsive app, or a native crash.
 - Automatic intro skipping uses the current episode and seekable stream duration. It discards incompatible timing data and skips at most once per episode.
 - The player can shift an intro earlier or later for a series and stream source, keeping recap and credits timing intact.
@@ -20,8 +21,6 @@
 - Holding Play/Pause during live playback opens the current programme description. A short press retains the playback control.
 - Settings: the donation page shows the NexoTV BuyCoffee.to profile address and QR code. The Polish label is “Postaw mi kawę”.
 - Xtream: the very first load of a login fetches only the channels, so the app opens after the short part of the download; movies and series follow right afterwards in the background. If the provider does not allow the shortcut, the usual full load runs (from the nxsreto fork, "TV first")
-- TV guide (EPG): the read guide (shows, channel matches, logos) is stored on the device and shown at once after a restart, for up to 36 hours. It is read again every 12 hours, also while the app keeps running (checked every 30 minutes), and when the channel list changes. The guide on screen stays until the new one is complete, so shows and logos no longer disappear during an update; a failed update keeps the old guide. Not device tested yet
-- TV guide (EPG): a downloaded guide file is kept and read again for 12 hours, so the app no longer downloads the whole guide at every start. "Reload" and "Save & load" in the EPG settings always download it fresh. If a download fails, a stored copy up to 7 days old is used. Not device tested yet
 - Channel logos: a channel without a logo in its playlist now shows the icon of its guide channel (XMLTV `icon`). With a Russian provider list and epg.one, 2283 of 2316 channels got a logo (measured outside the app). Not device tested yet
 - Detail page: the trailer plays behind the header after 2 seconds while the buttons at the top are selected, like Prime Video ("Play trailers automatically", on by default). The WebView sits under the page as a plain Android view: inside Compose the video stayed black on Fire TV and Shield (sound only, T-032). YouTube's own overlays are cropped. Tested on a phone, Fire TV Stick and Shield
 - Home screen: option "Trailer on the home screen" (off by default): the trailer of the selected title plays behind the big picture

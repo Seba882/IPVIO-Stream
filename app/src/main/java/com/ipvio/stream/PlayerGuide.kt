@@ -709,13 +709,16 @@ private fun GuideRow(
     // null = still loading (shows "loading …" instead of wrongly "No program available")
     // Cached program right away; otherwise wait briefly and not while Up/Down is held (rows that only fly past load nothing)
     // While Up/Down is held even cached rows stay empty: a row with its program builds a dozen focusable fields
-    val guideStatus = Xmltv.status
-    val raw by produceState<List<EpgEntry>?>(if (LiveHold.active()) null else EpgFull.peek(ch), ch.id, variants, guideStatus) {
-        value = if (LiveHold.active()) null else EpgFull.peek(ch)
+    val guideRevision = Xmltv.revision
+    fun cached() = EpgFull.peek(ch) ?: Xmltv.startupFor(ch, variants)
+    val raw by produceState<List<EpgEntry>?>(if (LiveHold.active()) null else cached(), ch.id, variants, guideRevision) {
+        value = if (LiveHold.active()) null else cached()
         if (value?.any { it.end > nowSec } == true) return@produceState
         delay(150)
         while (LiveHold.active()) delay(120)
-        value = EpgFull.get(ch, variants)
+        val preview = Xmltv.startupFor(ch, variants)
+        if (preview != null) value = preview
+        else value = EpgFull.get(ch, variants)
     }
     // "Hide past" leaves shows in the archive: they can still be watched
     val entries = remember(raw, hidePast, cu) {

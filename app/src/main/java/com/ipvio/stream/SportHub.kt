@@ -165,7 +165,7 @@ fun SportHub(live: List<Item>, onPlay: (Item, List<Item>) -> Unit) {
         }
     }
     // Sports shows of the TV guide for Watch Live (once a minute, off the main thread)
-    LaunchedEffect(live, Xmltv.channelCount) {
+    LaunchedEffect(live, Xmltv.revision) {
         while (true) {
             val s = withContext(Dispatchers.Default) {
                 SportLogic.slots(live, { Xmltv.forItem(it) }, System.currentTimeMillis() / 1000, 48 * 3600L, 600)

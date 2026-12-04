@@ -111,6 +111,8 @@ Keine Programmdaten erhalten ({0})¦Nie otrzymano danych programu TV ({0})
 Geladen: {#0} Sender mit Programm¦Wczytano: kanały z programem TV: {#0}
 Noch nicht geladen¦Jeszcze nie wczytano
 Wird geladen …¦Wczytywanie …
+Gespeichertes TV-Programm wird angezeigt. Aktualisierung läuft …¦Wyświetlam zapisany program TV. Trwa odświeżanie …
+Aktualisierung fehlgeschlagen. Gespeichertes TV-Programm wird angezeigt.¦Odświeżanie nie powiodło się. Wyświetlam zapisany program TV.
 Intro überspringen¦Pomiń czołówkę
 Rückblick überspringen¦Pomiń streszczenie
 Abspann überspringen¦Pomiń napisy końcowe
